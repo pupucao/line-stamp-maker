@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI LINEスタンプメーカー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .sticker-card {
+            aspect-ratio: 1 / 1;
+            background-image: 
+                linear-gradient(45deg, #f0f0f0 25%, transparent 25%),
+                linear-gradient(-45deg, #f0f0f0 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #f0f0f0 75%),
+                linear-gradient(-45deg, transparent 75%, #f0f0f0 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        .loading-shimmer {
+            background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+        @keyframes shimmer {
+            0% { background-position: 200% 0; }
+            100% { background-position: -200% 0; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen text-slate-800 font-sans">
+
+    <div class="max-w-5xl mx-auto px-4 py-8">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl font-bold text-green-600 mb-2">AI LINEスタンプメーカー</h1>
+            <p class="text-slate-600">キャラクターを分析して、10種類のスタンプ画像を生成します</p>
+        </header>
+
+        <main class="space-y-8">
+            <!-- アップロードセクション -->
+            <section class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                <div class="flex flex-col md:flex-row items-center gap-8">
+                    <div class="w-full md:w-1/3">
+                        <label class="block w-full cursor-pointer">
+                            <div id="drop-zone" class="border-2 border-dashed border-slate-300 rounded-xl p-8 text-center hover:border-green-500 transition-colors">
+                                <div id="preview-container" class="hidden mb-4">
+                                    <img id="base-preview" src="" alt="Base Character" class="max-h-48 mx-auto rounded-lg shadow-sm">
+                                </div>
+                                <div id="upload-prompt">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mx-auto text-slate-400 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                    </svg>
+                                    <p class="text-sm font-medium">画像をアップロード</p>
+                                    <p class="text-xs text-slate-400 mt-1">またはドラッグ＆ドロップ</p>
+                                </div>
+                                <input type="file" id="file-input" class="hidden" accept="image/*">
+                            </div>
+                        </label>
+                    </div>
+
+                    <div class="w-full md:w-2/3 space-y-4">
+                        <div class="bg-blue-50 border border-blue-100 p-4 rounded-lg text-sm text-blue-800">
+                            <p class="font-bold mb-1">💡 ヒント:</p>
+                            <p>キャラクターを分析してから生成を開始するため、最初の一歩に少し時間がかかります。</p>
+                        </div>
+                        <button id="generate-btn" disabled class="w-full py-4 bg-green-500 hover:bg-green-600 disabled:bg-slate-300 text-white font-bold rounded-xl shadow-lg transition-all transform active:scale-95 flex items-center justify-center gap-2">
+                            <span>スタンプを生成する (10パターン)</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 生成結果セクション -->
+            <section id="results-section" class="hidden">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-bold">生成されたスタンプ</h2>
+                    <span id="progress-text" class="text-sm font-medium text-slate-500">準備完了</span>
+                </div>
+                
+                <div id="sticker-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+                    <!-- JSで動的に追加 -->
+                </div>
+            </section>
+        </main>
+        
+        <footer class="mt-20 text-center text-slate-400 text-xs">
+            <p>※ 生成には数分かかる場合があります。Imagen 4.0モデルを使用しています。</p>
+        </footer>
+    </div>
+
+    <!-- モーダルメッセージ -->
+    <div id="error-modal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full shadow-2xl">
+            <h3 class="text-lg font-bold text-red-600 mb-2">エラーが発生しました</h3>
+            <p id="error-message" class="text-slate-600 text-sm mb-6"></p>
+            <button onclick="closeModal()" class="w-full py-2 bg-slate-200 hover:bg-slate-300 rounded-lg font-medium">閉じる</button>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = ""; // APIキーは自動挿入されます
+        const STAMP_POSES = [
+            { id: 1, label: "挨拶 (Hello)", prompt: "waving its hand happily with a bright 'Hello!' text" },
+            { id: 2, label: "感謝 (Thank you)", prompt: "holding a big red heart and smiling warmly, with 'Thank You' text" },
+            { id: 3, label: "了解 (OK)", prompt: "giving a big thumbs up and a wink, with 'OK' text" },
+            { id: 4, label: "拒否 (No)", prompt: "making an X sign with arms, looking slightly firm but cute, with 'NO' text" },
+            { id: 5, label: "泣く (Crying)", prompt: "crying with large dramatic anime-style tears, looking very sad" },
+            { id: 6, label: "怒る (Angry)", prompt: "looking angry with steam coming out of ears and a red face" },
+            { id: 7, label: "笑う (Laughing)", prompt: "laughing out loud with eyes closed and mouth wide open, very joyful" },
+            { id: 8, label: "寝る (Sleeping)", prompt: "sleeping peacefully on a fluffy cloud with 'zzz' bubbles" },
+            { id: 9, label: "驚く (Surprised)", prompt: "looking extremely shocked with wide eyes and open mouth" },
+            { id: 10, label: "お疲れ様 (Good Job)", prompt: "holding a cup of tea, looking relaxed and supportive" }
+        ];
+
+        let baseImageData = null;
+        let characterDescription = "";
+
+        const fileInput = document.getElementById('file-input');
+        const dropZone = document.getElementById('drop-zone');
+        const basePreview = document.getElementById('base-preview');
+        const previewContainer = document.getElementById('preview-container');
+        const uploadPrompt = document.getElementById('upload-prompt');
+        const generateBtn = document.getElementById('generate-btn');
+        const stickerGrid = document.getElementById('sticker-grid');
+        const resultsSection = document.getElementById('results-section');
+        const progressText = document.getElementById('progress-text');
+
+        // ファイル選択処理
+        fileInput.addEventListener('change', e => handleFiles(e.target.files));
+        dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('border-green-500'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-green-500'));
+        dropZone.addEventListener('drop', e => {
+            e.preventDefault();
+            dropZone.classList.remove('border-green-500');
+            handleFiles(e.dataTransfer.files);
+        });
+
+        function handleFiles(files) {
+            const file = files[0];
+            if (!file || !file.type.startsWith('image/')) return;
+
+            const reader = new FileReader();
+            reader.onload = e => {
+                baseImageData = e.target.result.split(',')[1];
+                basePreview.src = e.target.result;
+                previewContainer.classList.remove('hidden');
+                uploadPrompt.classList.add('hidden');
+                generateBtn.disabled = false;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        // キャラクター分析処理 (Gemini 2.5 Flash)
+        async function analyzeCharacter(retryCount = 0) {
+            const prompt = "Describe this character's appearance in detail for image generation. Include species, primary colors, clothing, facial features, and any unique accessories. Be concise and descriptive.";
+            const payload = {
+                contents: [{
+                    parts: [
+                        { text: prompt },
+                        { inlineData: { mimeType: "image/png", data: baseImageData } }
+                    ]
+                }]
+            };
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) throw new Error(`Analysis Error: ${response.status}`);
+                
+                const result = await response.json();
+                return result.candidates?.[0]?.content?.parts?.[0]?.text || "A cute mascot character";
+            } catch (error) {
+                if (retryCount < 3) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    return analyzeCharacter(retryCount + 1);
+                }
+                throw error;
+            }
+        }
+
+        // スタンプ生成メイン処理
+        generateBtn.addEventListener('click', async () => {
+            if (!baseImageData) return;
+
+            // 初期化
+            generateBtn.disabled = true;
+            resultsSection.classList.remove('hidden');
+            stickerGrid.innerHTML = '';
+            progressText.innerText = "キャラクターを分析中...";
+            
+            try {
+                // 1. キャラクターの分析
+                characterDescription = await analyzeCharacter();
+                console.log("Character analyzed:", characterDescription);
+            } catch (error) {
+                showMessage("キャラクターの分析に失敗しました。もう一度お試しください。");
+                generateBtn.disabled = false;
+                return;
+            }
+
+            // プレースホルダーの作成
+            STAMP_POSES.forEach(pose => {
+                const card = document.createElement('div');
+                card.id = `pose-${pose.id}`;
+                card.className = "flex flex-col gap-2";
+                card.innerHTML = `
+                    <div class="sticker-card rounded-xl border border-slate-200 overflow-hidden relative group">
+                        <div class="loading-shimmer absolute inset-0 opacity-50"></div>
+                        <div class="absolute inset-0 flex items-center justify-center text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                            Generating...
+                        </div>
+                    </div>
+                    <div class="text-[11px] font-bold text-center text-slate-500">${pose.label}</div>
+                `;
+                stickerGrid.appendChild(card);
+            });
+
+            let completed = 0;
+            progressText.innerText = `生成中... (${completed}/10)`;
+
+            // 2. Imagen 4.0で順次生成
+            for (const pose of STAMP_POSES) {
+                try {
+                    const imageData = await generateStickerPose(pose);
+                    updateStickerUI(pose.id, imageData);
+                    completed++;
+                    progressText.innerText = `生成中... (${completed}/10)`;
+                } catch (error) {
+                    console.error(error);
+                    showErrorUI(pose.id);
+                }
+            }
+            
+            progressText.innerText = "生成完了！";
+            generateBtn.disabled = false;
+        });
+
+        async function generateStickerPose(pose, retryCount = 0) {
+            // Imagen 4.0用のプロンプト構築
+            const finalPrompt = `A professional LINE sticker of a character: ${characterDescription}. 
+            The character is ${pose.prompt}. 
+            Style: High-quality vector illustration, bold clean outlines, white background, white sticker border effect, vibrant and flat colors, expressive cartoon style. 
+            Keep character design consistent.`;
+
+            const payload = {
+                instances: { prompt: finalPrompt },
+                parameters: { sampleCount: 1 }
+            };
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error(`Imagen Error: ${response.status}`);
+
+                const result = await response.json();
+                const base64Data = result.predictions?.[0]?.bytesBase64Encoded;
+
+                if (!base64Data) throw new Error("画像データが生成されませんでした");
+
+                return base64Data;
+            } catch (error) {
+                if (retryCount < 3) {
+                    const delay = Math.pow(2, retryCount) * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return generateStickerPose(pose, retryCount + 1);
+                }
+                throw error;
+            }
+        }
+
+        function updateStickerUI(id, base64) {
+            const container = document.querySelector(`#pose-${id} .sticker-card`);
+            const imgSrc = `data:image/png;base64,${base64}`;
+            container.innerHTML = `
+                <img src="${imgSrc}" class="w-full h-full object-contain p-1 animate-in fade-in duration-500" alt="Sticker">
+                <button onclick="downloadImage('${imgSrc}', 'sticker_${id}.png')" class="absolute bottom-1 right-1 bg-white/90 p-1.5 rounded-lg shadow-sm opacity-0 group-hover:opacity-100 transition-opacity">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                </button>
+            `;
+        }
+
+        function showErrorUI(id) {
+            const container = document.querySelector(`#pose-${id} .sticker-card`);
+            container.innerHTML = `
+                <div class="absolute inset-0 flex items-center justify-center bg-red-50 text-[10px] text-red-400 font-bold px-2 text-center">
+                    生成失敗
+                </div>
+            `;
+        }
+
+        function downloadImage(dataUrl, filename) {
+            const link = document.createElement('a');
+            link.href = dataUrl;
+            link.download = filename;
+            link.click();
+        }
+
+        function closeModal() {
+            document.getElementById('error-modal').classList.add('hidden');
+        }
+
+        function showMessage(msg) {
+            document.getElementById('error-message').innerText = msg;
+            document.getElementById('error-modal').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
